@@ -2,921 +2,1013 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>섯다 온라인</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>섯다 배틀로얄</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;700;900&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
 
-<!-- ★ Firebase SDK ★ -->
 <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import {
-    getDatabase, ref, set, get, update, onValue, off, push, remove, onDisconnect
-  } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import {
+  getDatabase, ref, set, get, update, onValue, off, push, remove, onDisconnect, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
-  const firebaseConfig = {
-    apiKey: "AIzaSyBI7Vr07HagKELB15wuYS761BiN3WNdg6M",
-    authDomain: "asurabalbalta-2df57.firebaseapp.com",
-    databaseURL: "https://asurabalbalta-2df57-default-rtdb.firebaseio.com",
-    projectId: "asurabalbalta-2df57",
-    storageBucket: "asurabalbalta-2df57.firebasestorage.app",
-    messagingSenderId: "931708000089",
-    appId: "1:931708000089:web:e89d0d354fd1e384761e48",
-    measurementId: "G-LPCGVR109B"
-  };
+const firebaseConfig = {
+  apiKey: "AIzaSyBI7Vr07HagKELB15wuYS761BiN3WNdg6M",
+  authDomain: "asurabalbalta-2df57.firebaseapp.com",
+  databaseURL: "https://asurabalbalta-2df57-default-rtdb.firebaseio.com",
+  projectId: "asurabalbalta-2df57",
+  storageBucket: "asurabalbalta-2df57.firebasestorage.app",
+  messagingSenderId: "931708000089",
+  appId: "1:931708000089:web:e89d0d354fd1e384761e48",
+  measurementId: "G-LPCGVR109B"
+};
 
-  const app = initializeApp(firebaseConfig);
-  const db = getDatabase(app);
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
 
-  // ── 게임 상수 ──────────────────────────────────────
-  const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
-  const SYMBOLS = ['🌸','🌧','🌿','🦋','🌱','🦌','🐗','🌕','🍶','🍁','⚡','🌑'];
-  const ANTE = 200;
+// ═══════════════════════════════════════
+//  섯다 게임 로직
+// ═══════════════════════════════════════
+const MONTHS_KR = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
+const SYMBOLS   = ['🌸','🌧','🌿','🦋','🌱','🦌','🐗','🌕','🍶','🍁','⚡','🌑'];
+const ANTE = 200;
+const MAX_PLAYERS = 10;
 
-  // ── 섯다 패 판별 ───────────────────────────────────
-  function isCombo(a, b, m1, m2) {
-    const ms = [a.month, b.month].sort((x,y)=>x-y);
-    return ms[0]===m1 && ms[1]===m2;
+function isCombo(a, b, m1, m2) {
+  const ms = [a.month, b.month].sort((x,y)=>x-y);
+  return ms[0]===m1 && ms[1]===m2;
+}
+
+function getHandInfo(a, b) {
+  if (!a || !b) return { name:'?', score:0 };
+  if (isCombo(a,b,3,8))                          return { name:'이삼팔광땡', score:45 };
+  if (a.month===b.month && a.month===8)           return { name:'삼팔광땡',   score:44 };
+  if (a.month===b.month && a.month===3)           return { name:'광땡(삼)',   score:43 };
+  if (a.month===b.month && a.month===1)           return { name:'광땡(일)',   score:42 };
+  if (a.month===b.month)                          return { name:`${a.month}땡`, score:20+a.month };
+  if (isCombo(a,b,4,6))                           return { name:'세륙',       score:41 };
+  if (isCombo(a,b,4,10))                          return { name:'장사',       score:40 };
+  if (isCombo(a,b,1,10))                          return { name:'장삥',       score:39 };
+  if (isCombo(a,b,1,9))                           return { name:'구삥',       score:38 };
+  if (isCombo(a,b,1,4))                           return { name:'독사',       score:37 };
+  if (isCombo(a,b,1,2))                           return { name:'알리',       score:36 };
+  const v = (a.month + b.month) % 10;
+  if (v===0)                                      return { name:'망통',       score:0  };
+  return { name:`${v}끗`, score:v };
+}
+
+function makeDeck() {
+  const d = [];
+  for (let m=1;m<=12;m++) { d.push({month:m,t:'a'}); d.push({month:m,t:'b'}); }
+  for (let i=d.length-1;i>0;i--) {
+    const j=Math.floor(Math.random()*(i+1)); [d[i],d[j]]=[d[j],d[i]];
   }
-  function getHandName(a, b) {
-    if (isCombo(a,b,3,8)) return { name:'이삼팔광땡', score:45 };
-    if (a.month===b.month && a.month===8) return { name:'삼팔광땡', score:44 };
-    if (a.month===b.month && a.month===3) return { name:'광땡(삼)', score:43 };
-    if (a.month===b.month && a.month===1) return { name:'광땡(일)', score:42 };
-    if (a.month===b.month) return { name:`${a.month}땡`, score:20+a.month };
-    if (isCombo(a,b,4,6)) return { name:'세륙', score:41 };
-    if (isCombo(a,b,4,10)) return { name:'장사', score:40 };
-    if (isCombo(a,b,1,10)) return { name:'장삥', score:39 };
-    if (isCombo(a,b,1,9))  return { name:'구삥',  score:38 };
-    if (isCombo(a,b,1,4))  return { name:'독사',  score:37 };
-    if (isCombo(a,b,1,2))  return { name:'알리',  score:36 };
-    const v = (a.month + b.month) % 10;
-    if (v===0) return { name:'망통', score:0 };
-    return { name:`${v}끗`, score:v };
-  }
+  return d;
+}
 
-  function makeDeck() {
-    const d = [];
-    for (let m=1; m<=12; m++) { d.push({month:m,t:'a'}); d.push({month:m,t:'b'}); }
-    for (let i=d.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [d[i],d[j]]=[d[j],d[i]]; }
-    return d;
-  }
+// ═══════════════════════════════════════
+//  로컬 상태
+// ═══════════════════════════════════════
+let myPid    = null;   // 내 player id (push key)
+let myName   = '';
+let roomCode = null;
+let unsubRoom= null;
+let snap     = {};     // 최신 room snapshot
+let actionLock = false;
 
-  // ── 로컬 상태 ──────────────────────────────────────
-  let myId = null;     // 'host' | 'guest'
-  let roomCode = null;
-  let unsubRoom = null;
-  let localState = {}; // 마지막으로 받은 room snapshot
+const $ = id => document.getElementById(id);
+const fmt = n => '₩' + Number(n||0).toLocaleString();
 
-  // ── DOM 헬퍼 ──────────────────────────────────────
-  const $ = id => document.getElementById(id);
-  const fmt = n => '₩' + Number(n).toLocaleString();
+// ═══════════════════════════════════════
+//  화면 전환
+// ═══════════════════════════════════════
+function showScreen(name) {
+  ['lobby','waiting','game'].forEach(s =>
+    $(`scr-${s}`).classList.toggle('hidden', s!==name)
+  );
+}
 
-  function showScreen(name) {
-    ['screen-lobby','screen-waiting','screen-game'].forEach(s => {
-      document.getElementById(s).classList.toggle('hidden', s !== 'screen-'+name);
-    });
-  }
+// ═══════════════════════════════════════
+//  로비 액션
+// ═══════════════════════════════════════
+window.createRoom = async () => {
+  const name  = $('inp-name').value.trim() || '플레이어';
+  const chips = parseInt($('inp-chips').value) || 10000;
+  myName = name;
+  const code = Math.random().toString(36).substr(2,4).toUpperCase();
+  roomCode = code;
 
-  function log(msg, cls) {
-    const el = $('game-log');
-    const div = document.createElement('div');
-    div.innerHTML = msg;
-    if (cls) div.className = cls;
-    el.appendChild(div);
-    el.scrollTop = el.scrollHeight;
-  }
+  const pidRef = push(ref(db, `rooms/${code}/players`));
+  myPid = pidRef.key;
 
-  function setStatus(msg) { $('bet-status').innerHTML = msg; }
-
-  // ── 로비 ──────────────────────────────────────────
-  window.createRoom = async function() {
-    const name = $('inp-name').value.trim() || '플레이어';
-    const chips = parseInt($('inp-chips').value) || 10000;
-    const code = Math.random().toString(36).substr(2,4).toUpperCase();
-    roomCode = code;
-    myId = 'host';
-
-    const roomRef = ref(db, `rooms/${code}`);
-    await set(roomRef, {
-      host: { name, chips, bet: 0, ready: false },
-      guest: null,
-      pot: 0,
-      phase: 'waiting',
-      turn: null,
-      deck: null,
-      roundNum: 0,
-      lastAction: null,
-      checkCount: 0,
-      winner: null,
-    });
-
-    // 연결 끊기면 방 삭제
-    onDisconnect(roomRef).remove();
-
-    $('display-code').textContent = code;
-    $('slot-host-name').textContent = name;
-    showScreen('waiting');
-    listenRoom();
-  };
-
-  window.joinRoom = async function() {
-    const code = $('inp-join-code').value.trim().toUpperCase();
-    if (code.length < 4) { alert('방 코드 4자리를 입력하세요'); return; }
-    const name = $('inp-name').value.trim() || '플레이어2';
-    const snap = await get(ref(db, `rooms/${code}`));
-    if (!snap.exists()) { alert('존재하지 않는 방입니다'); return; }
-    const room = snap.val();
-    if (room.guest) { alert('이미 가득 찬 방입니다'); return; }
-    roomCode = code;
-    myId = 'guest';
-
-    await update(ref(db, `rooms/${code}`), {
-      guest: { name, chips: room.host.chips, bet: 0, ready: false },
-      phase: 'ready'
-    });
-
-    showScreen('waiting');
-    listenRoom();
-  };
-
-  // ── 방 상태 리스닝 ─────────────────────────────────
-  function listenRoom() {
-    if (unsubRoom) off(ref(db, `rooms/${roomCode}`));
-    const roomRef = ref(db, `rooms/${roomCode}`);
-    unsubRoom = onValue(roomRef, snap => {
-      if (!snap.exists()) { alert('방이 사라졌습니다'); backToLobby(); return; }
-      localState = snap.val();
-      handleRoomUpdate(localState);
-    });
-  }
-
-  function handleRoomUpdate(room) {
-    // 대기실 업데이트
-    if (room.phase === 'waiting' || room.phase === 'ready') {
-      updateWaitingUI(room);
-      return;
+  await set(ref(db, `rooms/${code}`), {
+    phase: 'waiting',
+    hostPid: myPid,
+    roundNum: 0,
+    dealerIdx: 0,
+    pot: 0,
+    currentTurnPid: null,
+    lastBet: 0,
+    players: {
+      [myPid]: { name, chips, bet:0, folded:false, eliminated:false, cards:null, seat:0 }
     }
-    // 게임 중
-    showScreen('game');
-    updateGameUI(room);
+  });
+
+  onDisconnect(ref(db, `rooms/${code}/players/${myPid}`)).remove();
+  $('disp-code').textContent = code;
+  showScreen('waiting');
+  listenRoom();
+};
+
+window.joinRoom = async () => {
+  const code = $('inp-join').value.trim().toUpperCase();
+  if (code.length < 4) { alert('방 코드 4자리를 입력하세요'); return; }
+  const name = $('inp-name').value.trim() || '플레이어';
+  myName = name;
+
+  const roomSnap = await get(ref(db, `rooms/${code}`));
+  if (!roomSnap.exists()) { alert('존재하지 않는 방입니다'); return; }
+  const room = roomSnap.val();
+  if (room.phase !== 'waiting') { alert('이미 게임이 시작됐습니다'); return; }
+  const playerCount = Object.keys(room.players||{}).length;
+  if (playerCount >= MAX_PLAYERS) { alert('방이 가득 찼습니다 (최대 10명)'); return; }
+
+  roomCode = code;
+  const pidRef = push(ref(db, `rooms/${code}/players`));
+  myPid = pidRef.key;
+  const seat = playerCount;
+  const chips = Object.values(room.players)[0].chips;
+
+  await set(ref(db, `rooms/${code}/players/${myPid}`), {
+    name, chips, bet:0, folded:false, eliminated:false, cards:null, seat
+  });
+
+  onDisconnect(ref(db, `rooms/${code}/players/${myPid}`)).remove();
+  showScreen('waiting');
+  listenRoom();
+};
+
+// ═══════════════════════════════════════
+//  룸 리스닝
+// ═══════════════════════════════════════
+function listenRoom() {
+  const rRef = ref(db, `rooms/${roomCode}`);
+  unsubRoom = onValue(rRef, s => {
+    if (!s.exists()) { alert('방이 사라졌습니다'); goLobby(); return; }
+    snap = s.val();
+    handleSnap(snap);
+  });
+}
+
+function handleSnap(room) {
+  if (room.phase === 'waiting') { renderWaiting(room); return; }
+  showScreen('game');
+  renderGame(room);
+}
+
+// ═══════════════════════════════════════
+//  대기실 렌더
+// ═══════════════════════════════════════
+function renderWaiting(room) {
+  const players = Object.entries(room.players||{})
+    .sort((a,b)=>a[1].seat-b[1].seat);
+  const isHost = room.hostPid === myPid;
+  const count  = players.length;
+
+  $('disp-code').textContent = roomCode;
+  $('wait-players').innerHTML = players.map(([pid,p]) => `
+    <div class="wait-player-row ${pid===myPid?'me':''}">
+      <div class="wait-avatar">${p.name[0]}</div>
+      <div class="wait-pname">${p.name}${pid===room.hostPid?' 👑':''}</div>
+      <div class="wait-chips">${fmt(p.chips)}</div>
+    </div>`).join('');
+
+  $('wait-count').textContent = `${count} / ${MAX_PLAYERS}명`;
+  const startBtn = $('btn-start');
+  if (isHost) {
+    startBtn.style.display = 'block';
+    startBtn.disabled = count < 2;
+    startBtn.style.opacity = count < 2 ? '0.4' : '1';
+    startBtn.textContent = count < 2 ? '2명 이상이어야 시작 가능' : `게임 시작 (${count}명)`;
+  } else {
+    startBtn.style.display = 'none';
   }
+}
 
-  function updateWaitingUI(room) {
-    if (room.host) {
-      $('slot-host-name').textContent = room.host.name;
-      $('slot-host').className = 'player-slot filled';
-    }
-    if (room.guest) {
-      $('slot-guest').className = 'player-slot filled';
-      $('slot-guest').innerHTML = `
-        <div class="player-avatar avatar-guest">${room.guest.name[0]}</div>
-        <div class="player-info">
-          <div class="player-name">${room.guest.name}</div>
-          <div class="player-status">참가 완료</div>
-        </div>`;
-      if (myId === 'host') {
-        $('btn-start').disabled = false;
-        $('btn-start').style.opacity = '1';
-      }
-    }
-    $('display-code').textContent = roomCode;
-  }
+// ═══════════════════════════════════════
+//  게임 시작 (호스트)
+// ═══════════════════════════════════════
+window.startGame = async () => {
+  if (snap.hostPid !== myPid) return;
+  await dealNewRound(snap);
+};
 
-  // ── 게임 시작 (호스트만) ────────────────────────────
-  window.startGame = async function() {
-    if (myId !== 'host') return;
-    await dealRound();
-  };
+async function dealNewRound(room) {
+  const players = Object.entries(room.players||{})
+    .filter(([,p])=>!p.eliminated)
+    .sort((a,b)=>a[1].seat-b[1].seat);
 
-  async function dealRound() {
-    const room = localState;
-    const deck = makeDeck();
-    const hostCards = [deck[0], deck[2]];
-    const guestCards = [deck[1], deck[3]];
-    const ante = Math.min(ANTE, room.host.chips, room.guest.chips);
-    const roundNum = (room.roundNum || 0) + 1;
-    const firstTurn = roundNum % 2 === 1 ? 'host' : 'guest';
+  if (players.length < 2) return;
 
-    await update(ref(db, `rooms/${roomCode}`), {
-      phase: 'betting',
-      turn: firstTurn,
-      roundNum,
-      pot: ante * 2,
-      checkCount: 0,
-      lastAction: null,
-      winner: null,
-      log: null,
-      'host/cards': hostCards,
-      'host/bet': ante,
-      'host/chips': room.host.chips - ante,
-      'guest/cards': guestCards,
-      'guest/bet': ante,
-      'guest/chips': room.guest.chips - ante,
-    });
+  const deck = makeDeck();
+  const dealerIdx = (room.dealerIdx||0) % players.length;
+  const roundNum  = (room.roundNum||0) + 1;
 
-    await pushLog(`━━ ${roundNum}판 시작 · 앤티 ${fmt(ante)} ━━`, 'log-system');
-  }
+  // 앤티 계산
+  const ante = Math.min(ANTE, ...players.map(([,p])=>p.chips));
 
-  // ── 게임 UI 업데이트 ────────────────────────────────
-  function updateGameUI(room) {
-    const me = room[myId];
-    const oppId = myId === 'host' ? 'guest' : 'host';
-    const opp = room[oppId];
-    if (!me || !opp) return;
+  // 카드 배분 & 앤티 차감
+  const updates = {};
+  let pot = 0;
+  players.forEach(([pid,p], i) => {
+    const cards = [deck[i*2], deck[i*2+1]];
+    updates[`players/${pid}/cards`]  = cards;
+    updates[`players/${pid}/bet`]    = ante;
+    updates[`players/${pid}/folded`] = false;
+    updates[`players/${pid}/chips`]  = p.chips - ante;
+    pot += ante;
+  });
 
-    // 헤더
-    $('my-name-h').textContent = me.name;
-    $('opp-name-h').textContent = opp.name;
-    $('my-chips-h').textContent = fmt(me.chips);
-    $('opp-chips-h').textContent = fmt(opp.chips);
-    $('pot-h').textContent = fmt(room.pot);
+  // 첫 베팅 순서: 딜러 다음 사람
+  const firstIdx = (dealerIdx + 1) % players.length;
+  const firstPid = players[firstIdx][0];
 
-    // 카드
-    const showdown = room.phase === 'showdown' || room.phase === 'result';
-    renderMyCards(me.cards);
-    renderOppCards(opp.cards, !showdown);
+  updates.phase          = 'betting';
+  updates.roundNum       = roundNum;
+  updates.dealerIdx      = dealerIdx;
+  updates.pot            = pot;
+  updates.currentTurnPid = firstPid;
+  updates.lastBet        = ante;
+  updates.lastRaiserPid  = null;
+  updates.actionCount    = 0;
+  updates.log            = null;
 
+  await update(ref(db, `rooms/${roomCode}`), updates);
+  await addLog(`━━ ${roundNum}판 시작 · 앤티 ${fmt(ante)} ━━`, 'sys');
+}
+
+// ═══════════════════════════════════════
+//  게임 렌더
+// ═══════════════════════════════════════
+function renderGame(room) {
+  const players = Object.entries(room.players||{})
+    .sort((a,b)=>a[1].seat-b[1].seat);
+  const active  = players.filter(([,p])=>!p.eliminated && !p.folded);
+  const me      = room.players?.[myPid];
+  const isMyTurn= room.currentTurnPid === myPid && room.phase==='betting';
+
+  // 판돈
+  $('g-pot').textContent = fmt(room.pot);
+
+  // 내 정보
+  if (me) {
+    $('g-my-name').textContent  = me.name;
+    $('g-my-chips').textContent = fmt(me.chips);
+    $('g-my-bet').textContent   = me.bet > 0 ? `베팅: ${fmt(me.bet)}` : '';
     if (me.cards) {
-      const hand = getHandName(me.cards[0], me.cards[1]);
-      $('my-rank').textContent = hand.name;
-      $('my-rank').style.visibility = 'visible';
-    }
-    if (showdown && opp.cards) {
-      const hand = getHandName(opp.cards[0], opp.cards[1]);
-      $('opp-rank').textContent = hand.name;
-      $('opp-rank').style.visibility = 'visible';
-    } else {
-      $('opp-rank').style.visibility = 'hidden';
-    }
-
-    // 로그
-    if (room.log) {
-      const logEl = $('game-log');
-      logEl.innerHTML = '';
-      Object.values(room.log).forEach(entry => {
-        const div = document.createElement('div');
-        div.innerHTML = entry.msg;
-        div.className = entry.cls || '';
-        logEl.appendChild(div);
-      });
-      logEl.scrollTop = logEl.scrollHeight;
-    }
-
-    // 결과
-    if (room.phase === 'result') {
-      showResult(room, me, opp);
-      return;
-    }
-
-    // 베팅 UI
-    $('result-overlay').classList.add('hidden');
-    const isMyTurn = room.turn === myId;
-    const callAmt = (opp.bet || 0) - (me.bet || 0);
-
-    if (isMyTurn && room.phase === 'betting') {
-      setStatus(`<span class="turn-dot"></span> 내 차례 · ${callAmt > 0 ? `콜 ${fmt(callAmt)}` : '체크 또는 베팅'}`);
-      enableActions(true, callAmt, me.chips);
-    } else {
-      setStatus(`<span class="opp-color">${opp.name}</span> 생각 중...`);
-      enableActions(false, 0, 0);
+      const hand = getHandInfo(me.cards[0], me.cards[1]);
+      $('g-my-cards').innerHTML = me.folded
+        ? '<div class="folded-label">다이</div>'
+        : cardPairHTML(me.cards, false);
+      $('g-my-hand').textContent = me.folded ? '' : hand.name;
     }
   }
 
-  function renderMyCards(cards) {
-    if (!cards) { $('my-cards').innerHTML = ''; return; }
-    $('my-cards').innerHTML = cards.map(c => cardHTML(c, false)).join('');
+  // 상대 플레이어들
+  renderOpponents(room, players);
+
+  // 로그
+  if (room.log) {
+    const logEl = $('g-log');
+    const entries = Object.values(room.log).sort((a,b)=>a.t-b.t);
+    logEl.innerHTML = entries.map(e =>
+      `<div class="log-${e.cls||'sys'}">${e.msg}</div>`
+    ).join('');
+    logEl.scrollTop = logEl.scrollHeight;
   }
 
-  function renderOppCards(cards, faceDown) {
-    if (!cards) { $('opp-cards').innerHTML = ''; return; }
-    $('opp-cards').innerHTML = cards.map(c => cardHTML(c, faceDown)).join('');
+  // 결과 오버레이
+  if (room.phase === 'showdown' || room.phase === 'result') {
+    renderShowdown(room, players);
+    return;
   }
 
-  function cardHTML(card, faceDown) {
-    if (faceDown) return `<div class="hwatu-card face-down"></div>`;
-    const sym = SYMBOLS[card.month - 1];
-    const mo = MONTHS[card.month - 1];
-    return `<div class="hwatu-card face-up">
-      <div class="card-month">${mo}</div>
-      <div class="card-symbol">${sym}</div>
+  if (room.phase === 'gameover') {
+    renderGameOver(room);
+    return;
+  }
+
+  $('result-overlay').classList.add('hidden');
+
+  // 베팅 UI
+  if (isMyTurn && !me?.folded && !me?.eliminated) {
+    const maxBet = Object.values(room.players||{})
+      .filter(p=>!p.eliminated&&!p.folded)
+      .reduce((mx,p)=>Math.max(mx,p.bet),0);
+    const callAmt = maxBet - (me?.bet||0);
+    $('g-status').innerHTML = `<span class="turn-dot"></span> 내 차례${callAmt>0?' · 콜 '+fmt(callAmt):''}`;
+    showActions(true, callAmt, me?.chips||0);
+  } else {
+    const turnPlayer = room.players?.[room.currentTurnPid];
+    $('g-status').innerHTML = turnPlayer
+      ? `<span class="opp-turn">${turnPlayer.name}</span> 생각 중...`
+      : '대기중...';
+    showActions(false, 0, 0);
+  }
+}
+
+function renderOpponents(room, players) {
+  const opps = players.filter(([pid])=>pid!==myPid);
+  const wrap = $('g-opponents');
+  wrap.innerHTML = opps.map(([pid,p]) => {
+    const isDealer  = room.dealerIdx !== undefined &&
+      Object.entries(room.players||{})
+        .filter(([,pl])=>!pl.eliminated)
+        .sort((a,b)=>a[1].seat-b[1].seat)[room.dealerIdx]?.[0] === pid;
+    const isTurn    = room.currentTurnPid === pid && room.phase==='betting';
+    const eliminated= p.eliminated;
+    const folded    = p.folded;
+
+    return `<div class="opp-card ${eliminated?'elim':''} ${isTurn?'active-turn':''}">
+      <div class="opp-top">
+        <div class="opp-avatar ${eliminated?'elim-av':''}">${p.name[0]}</div>
+        <div class="opp-info">
+          <div class="opp-name">${p.name}${isDealer?' 🎯':''}</div>
+          <div class="opp-chips">${eliminated?'탈락':fmt(p.chips)}</div>
+        </div>
+        ${isTurn?'<div class="turn-badge">차례</div>':''}
+      </div>
+      <div class="opp-cards">
+        ${eliminated ? '<div class="elim-text">ELIMINATED</div>'
+          : folded   ? '<div class="folded-label">다이</div>'
+          : p.cards  ? cardPairHTML(p.cards, room.phase==='betting')
+          : ''}
+      </div>
+      ${!eliminated&&!folded&&p.bet>0 ? `<div class="opp-bet-chip">${fmt(p.bet)}</div>` : ''}
+      ${!eliminated&&!folded&&(room.phase==='showdown'||room.phase==='result')&&p.cards
+        ? `<div class="opp-hand-name">${getHandInfo(p.cards[0],p.cards[1]).name}</div>`:''}
     </div>`;
+  }).join('');
+}
+
+function cardPairHTML(cards, faceDown) {
+  return cards.map(c => faceDown ? cardBack() : cardFace(c)).join('');
+}
+
+function cardFace(c) {
+  return `<div class="hwatu face-up">
+    <div class="c-month">${MONTHS_KR[c.month-1]}</div>
+    <div class="c-sym">${SYMBOLS[c.month-1]}</div>
+  </div>`;
+}
+function cardBack() {
+  return `<div class="hwatu face-down"></div>`;
+}
+
+// ═══════════════════════════════════════
+//  쇼다운 렌더
+// ═══════════════════════════════════════
+function renderShowdown(room, players) {
+  if (room.phase !== 'result') return;
+  const winner = room.winner;
+  const me = room.players?.[myPid];
+  const overlay = $('result-overlay');
+  overlay.classList.remove('hidden');
+
+  const winPlayer = room.players?.[winner];
+  const iWin = winner === myPid;
+
+  $('res-title').textContent = iWin ? '승리!' : `${winPlayer?.name||'?'} 승리`;
+  $('res-title').className = 'res-title ' + (iWin?'win':'lose');
+
+  // 패 공개
+  const activePlayers = players.filter(([,p])=>!p.eliminated&&!p.folded);
+  $('res-hands').innerHTML = activePlayers.map(([pid,p]) => {
+    const hand = p.cards ? getHandInfo(p.cards[0],p.cards[1]) : {name:'?'};
+    const isW  = pid===winner;
+    return `<div class="res-player ${isW?'res-winner':''}">
+      <div class="res-pname">${p.name}${isW?' 🏆':''}</div>
+      <div class="res-cards">${p.cards?cardPairHTML(p.cards,false):''}</div>
+      <div class="res-hand">${hand.name}</div>
+    </div>`;
+  }).join('');
+
+  $('res-pot').textContent = `판돈 ${fmt(room.pot)}`;
+
+  const aliveCount = players.filter(([,p])=>!p.eliminated).length;
+  $('btn-next').style.display = room.hostPid===myPid && aliveCount>=2 ? 'block':'none';
+  $('btn-next').textContent = aliveCount<2 ? '게임 종료':'다음 판';
+}
+
+function renderGameOver(room) {
+  const winner = Object.entries(room.players||{}).find(([,p])=>!p.eliminated);
+  const overlay = $('result-overlay');
+  overlay.classList.remove('hidden');
+  $('res-title').textContent = winner?.[1]?.name===myName ? '🏆 최종 우승!' : `${winner?.[1]?.name} 우승!`;
+  $('res-title').className   = 'res-title ' + (winner?.[0]===myPid?'win':'lose');
+  $('res-hands').innerHTML   = '<div style="color:#c9a227;font-size:20px;text-align:center;padding:20px">배틀로얄 종료!</div>';
+  $('res-pot').textContent   = '';
+  $('btn-next').style.display= 'none';
+}
+
+// ═══════════════════════════════════════
+//  액션
+// ═══════════════════════════════════════
+function showActions(on, callAmt, myChips) {
+  $('g-actions').querySelectorAll('button').forEach(b=>b.disabled=!on);
+  $('btn-g-check').disabled  = !on || callAmt>0;
+  $('btn-g-check').style.opacity = (!on||callAmt>0)?'0.35':'1';
+  $('btn-g-call').textContent = callAmt>0 ? `콜 (${fmt(callAmt)})` : '콜';
+  $('btn-g-call').disabled    = !on || callAmt===0;
+  $('btn-g-call').style.opacity = (!on||callAmt===0)?'0.35':'1';
+  if (!on) $('raise-row').classList.add('hidden');
+}
+
+window.doCheck = async () => {
+  if (actionLock) return; actionLock=true;
+  try { await applyAction('check'); } finally { actionLock=false; }
+};
+window.doCall = async () => {
+  if (actionLock) return; actionLock=true;
+  try { await applyAction('call'); } finally { actionLock=false; }
+};
+window.doFold = async () => {
+  if (actionLock) return; actionLock=true;
+  try { await applyAction('fold'); } finally { actionLock=false; }
+};
+window.doAllin = async () => {
+  if (actionLock) return; actionLock=true;
+  try { await applyAction('allin'); } finally { actionLock=false; }
+};
+window.showRaise = () => {
+  $('raise-row').classList.toggle('hidden');
+  const me = snap.players?.[myPid];
+  const maxBet = Math.max(...Object.values(snap.players||{}).filter(p=>!p.eliminated&&!p.folded).map(p=>p.bet));
+  $('inp-raise').value = Math.max(200, maxBet - (me?.bet||0) + 200);
+  $('inp-raise').focus();
+};
+window.doRaise = async () => {
+  const amt = parseInt($('inp-raise').value);
+  if (!amt||amt<100) { alert('최소 100 이상'); return; }
+  if (actionLock) return; actionLock=true;
+  $('raise-row').classList.add('hidden');
+  try { await applyAction('raise', amt); } finally { actionLock=false; }
+};
+
+async function applyAction(action, amount) {
+  // 최신 snapshot 읽기
+  const s = await get(ref(db, `rooms/${roomCode}`));
+  const room = s.val();
+  if (!room || room.currentTurnPid !== myPid) return;
+
+  const players = Object.entries(room.players)
+    .filter(([,p])=>!p.eliminated&&!p.folded)
+    .sort((a,b)=>a[1].seat-b[1].seat);
+
+  const me = room.players[myPid];
+  const maxBet = players.reduce((mx,[,p])=>Math.max(mx,p.bet),0);
+  const callAmt = maxBet - me.bet;
+
+  const updates = {};
+  let logMsg = '', logCls = 'act';
+
+  if (action==='fold') {
+    updates[`players/${myPid}/folded`] = true;
+    logMsg = `<span class="ln-me">${me.name}</span> 다이`;
+    logCls = 'fold';
+
+  } else if (action==='check') {
+    logMsg = `<span class="ln-me">${me.name}</span> 체크`;
+
+  } else if (action==='call') {
+    const actual = Math.min(callAmt, me.chips);
+    updates[`players/${myPid}/chips`] = me.chips - actual;
+    updates[`players/${myPid}/bet`]   = me.bet + actual;
+    updates.pot = room.pot + actual;
+    logMsg = `<span class="ln-me">${me.name}</span> 콜 ${fmt(actual)}`;
+    logCls = 'call';
+
+  } else if (action==='raise') {
+    const actual = Math.min(amount, me.chips);
+    updates[`players/${myPid}/chips`]  = me.chips - actual;
+    updates[`players/${myPid}/bet`]    = me.bet + actual;
+    updates.pot = room.pot + actual;
+    updates.lastRaiserPid = myPid;
+    updates.lastBet = me.bet + actual;
+    logMsg = `<span class="ln-me">${me.name}</span> 레이즈 ${fmt(actual)}`;
+    logCls = 'raise';
+
+  } else if (action==='allin') {
+    const all = me.chips;
+    updates[`players/${myPid}/chips`]  = 0;
+    updates[`players/${myPid}/bet`]    = me.bet + all;
+    updates.pot = room.pot + all;
+    updates.lastRaiserPid = myPid;
+    updates.lastBet = me.bet + all;
+    logMsg = `<span class="ln-me">${me.name}</span> 올인! ${fmt(all)}`;
+    logCls = 'allin';
   }
 
-  function enableActions(on, callAmt, myChips) {
-    $('actions').querySelectorAll('button').forEach(b => b.disabled = !on);
-    const callBtn = $('btn-call');
-    callBtn.textContent = callAmt > 0 ? `콜 (${fmt(callAmt)})` : '콜';
-    $('btn-check').disabled = !on || callAmt > 0;
-    $('btn-check').style.opacity = (!on || callAmt > 0) ? '0.4' : '';
-    if (!on) $('raise-row').classList.add('hidden');
-  }
+  // 다음 턴 계산
+  const updatedFolded = action==='fold';
+  const activePlayers = players.filter(([pid])=> pid!==myPid || !updatedFolded);
+  const myIdx = activePlayers.findIndex(([pid])=>pid===myPid);
+  const nextPid = findNextTurn(room, activePlayers, myIdx, action, updates);
 
-  // ── 액션 ──────────────────────────────────────────
-  async function applyAction(action, amount) {
-    const room = localState;
-    const me = room[myId];
-    const oppId = myId === 'host' ? 'guest' : 'host';
-    const opp = room[oppId];
-    const callAmt = (opp.bet || 0) - (me.bet || 0);
-
-    if (action === 'fold') {
-      await pushLog(`<span class="${myId==='host'?'log-host':'log-guest'}">${me.name}</span>: 다이 (포기)`, '');
-      await finishRound(oppId, 'fold');
-      return;
-    }
-
-    if (action === 'check') {
-      const newCheck = (room.checkCount || 0) + 1;
-      await pushLog(`<span class="${myId==='host'?'log-host':'log-guest'}">${me.name}</span>: 체크`, '');
-      if (newCheck >= 2 || room.lastAction === 'check') {
-        await update(ref(db, `rooms/${roomCode}`), { phase: 'showdown', checkCount: newCheck });
-        await doShowdown();
-      } else {
-        await update(ref(db, `rooms/${roomCode}`), {
-          turn: oppId, lastAction: 'check', checkCount: newCheck
-        });
-      }
-      return;
-    }
-
-    if (action === 'call') {
-      const actual = Math.min(callAmt, me.chips);
-      await pushLog(`<span class="${myId==='host'?'log-host':'log-guest'}">${me.name}</span>: 콜 (${fmt(actual)})`, '');
-      await update(ref(db, `rooms/${roomCode}`), {
-        [`${myId}/chips`]: me.chips - actual,
-        [`${myId}/bet`]: (me.bet || 0) + actual,
-        pot: room.pot + actual,
-        phase: 'showdown'
-      });
-      await doShowdown();
-      return;
-    }
-
-    if (action === 'raise') {
-      const actual = Math.min(amount, me.chips);
-      await pushLog(`<span class="${myId==='host'?'log-host':'log-guest'}">${me.name}</span>: 레이즈 (${fmt(actual)})`, '');
-      await update(ref(db, `rooms/${roomCode}`), {
-        [`${myId}/chips`]: me.chips - actual,
-        [`${myId}/bet`]: (me.bet || 0) + actual,
-        pot: room.pot + actual,
-        turn: oppId,
-        lastAction: 'raise',
-        checkCount: 0
-      });
-      return;
-    }
-
-    if (action === 'allin') {
-      const all = me.chips;
-      await pushLog(`<span class="${myId==='host'?'log-host':'log-guest'}">${me.name}</span>: 올인! (${fmt(all)})`, '');
-      await update(ref(db, `rooms/${roomCode}`), {
-        [`${myId}/chips`]: 0,
-        [`${myId}/bet`]: (me.bet || 0) + all,
-        pot: room.pot + all,
-        turn: oppId,
-        lastAction: 'allin',
-        checkCount: 0
-      });
-    }
-  }
-
-  async function doShowdown() {
-    const snap = await get(ref(db, `rooms/${roomCode}`));
-    const room = snap.val();
-    const host = room.host;
-    const guest = room.guest;
-    const hHand = getHandName(host.cards[0], host.cards[1]);
-    const gHand = getHandName(guest.cards[0], guest.cards[1]);
-
-    await pushLog(`━━ 카드 공개 ━━`, 'log-system');
-    await pushLog(`${host.name}: <strong class="log-host">${hHand.name}</strong>`, '');
-    await pushLog(`${guest.name}: <strong class="log-guest">${gHand.name}</strong>`, '');
-
-    let winnerId;
-    if (hHand.score > gHand.score) winnerId = 'host';
-    else if (gHand.score > hHand.score) winnerId = 'guest';
-    else winnerId = 'draw';
-
-    await finishRound(winnerId, 'showdown');
-  }
-
-  async function finishRound(winnerId, reason) {
-    const snap = await get(ref(db, `rooms/${roomCode}`));
-    const room = snap.val();
-    const pot = room.pot;
-    let updates = { phase: 'result', winner: winnerId };
-
-    if (winnerId === 'draw') {
-      const half = Math.floor(pot / 2);
-      updates['host/chips'] = room.host.chips + half;
-      updates['guest/chips'] = room.guest.chips + (pot - half);
-      updates['host/bet'] = 0;
-      updates['guest/bet'] = 0;
-      updates.pot = 0;
-      await pushLog('무승부! 판돈 반환', 'log-system');
-    } else {
-      updates[`${winnerId}/chips`] = room[winnerId].chips + pot;
-      updates['host/bet'] = 0;
-      updates['guest/bet'] = 0;
-      updates.pot = 0;
-      const winName = room[winnerId].name;
-      await pushLog(`🏆 ${winName} 승리! +${fmt(pot)}`, winnerId === myId ? 'log-win' : 'log-lose');
-    }
-
+  if (nextPid === 'SHOWDOWN') {
+    updates.phase = 'showdown';
     await update(ref(db, `rooms/${roomCode}`), updates);
+    await addLog(logMsg, logCls);
+    await doShowdown();
+  } else {
+    updates.currentTurnPid = nextPid;
+    await update(ref(db, `rooms/${roomCode}`), updates);
+    await addLog(logMsg, logCls);
   }
+}
 
-  function showResult(room, me, opp) {
-    const overlay = $('result-overlay');
-    const title = $('result-title');
-    const detail = $('result-detail');
-    overlay.classList.remove('hidden');
+function findNextTurn(room, activePlayers, myIdx, action, updates) {
+  // 남은 플레이어 (다이 제외)
+  const remaining = activePlayers.filter(([pid,p]) => {
+    if (pid===myPid && action==='fold') return false;
+    return !p.folded;
+  });
 
-    if (room.winner === 'draw') {
-      title.textContent = '무승부';
-      title.className = 'result-title result-draw';
-      detail.textContent = '판돈이 반환되었습니다';
-    } else if (room.winner === myId) {
-      title.textContent = '승리!';
-      title.className = 'result-title result-win';
-      detail.textContent = me.cards && room[myId === 'host' ? 'guest' : 'host'].cards
-        ? `${getHandName(me.cards[0],me.cards[1]).name} 로 이겼습니다`
-        : '상대방이 포기했습니다';
-    } else {
-      title.textContent = '패배...';
-      title.className = 'result-title result-lose';
-      detail.textContent = me.chips <= 0 ? '칩이 없습니다' : '다음 판을 노려보세요!';
+  if (remaining.length <= 1) return 'SHOWDOWN';
+
+  // 라운드 베팅이 끝났는지: 모두 같은 금액 베팅 + 레이저가 다시 돌아왔는지
+  const maxBet = Math.max(...remaining.map(([pid,p]) => {
+    if (pid===myPid) return (p.bet||0) + (updates[`players/${myPid}/bet`]!==undefined ? updates[`players/${myPid}/bet`]-p.bet : 0);
+    return p.bet||0;
+  }));
+
+  // 단순히 다음 사람으로 넘기고 showdown 판단은 서버에서
+  const next = (myIdx+1) % activePlayers.filter(([pid,p])=>{
+    if (pid===myPid && action==='fold') return false;
+    return !p.folded;
+  }).length;
+  const nextPlayer = remaining[next % remaining.length];
+
+  // 체크: 모든 베팅이 같으면 쇼다운
+  const newMyBet = action==='fold' ? 0 :
+    action==='check' ? (room.players[myPid].bet||0) :
+    (updates[`players/${myPid}/bet`]||room.players[myPid].bet||0);
+
+  const allEqual = remaining.every(([pid,p]) => {
+    const bet = pid===myPid ? newMyBet : (p.bet||0);
+    return bet === maxBet;
+  });
+
+  // 마지막으로 레이즈한 사람이 다음이면 쇼다운
+  const lastRaiser = updates.lastRaiserPid || room.lastRaiserPid;
+  if (allEqual && nextPlayer[0] === lastRaiser) return 'SHOWDOWN';
+  if (allEqual && !lastRaiser) return 'SHOWDOWN';
+  if (allEqual && action==='check') return 'SHOWDOWN';
+
+  return nextPlayer[0];
+}
+
+async function doShowdown() {
+  const s = await get(ref(db, `rooms/${roomCode}`));
+  const room = s.val();
+  const players = Object.entries(room.players)
+    .filter(([,p])=>!p.eliminated&&!p.folded)
+    .sort((a,b)=>a[1].seat-b[1].seat);
+
+  await addLog('━━ 카드 공개 ━━', 'sys');
+  players.forEach(([pid,p]) => {
+    if (p.cards) {
+      const hand = getHandInfo(p.cards[0],p.cards[1]);
+      addLog(`${p.name}: <strong>${hand.name}</strong>`, 'reveal');
     }
+  });
 
-    const canNext = me.chips > 0 && opp.chips > 0;
-    $('btn-next-round').style.display = canNext ? '' : 'none';
-    if (myId !== 'host') $('btn-next-round').style.display = 'none'; // 호스트만 다음 판 시작
+  // 승자 결정
+  let winner = null, bestScore = -1;
+  players.forEach(([pid,p]) => {
+    if (!p.cards) return;
+    const hand = getHandInfo(p.cards[0],p.cards[1]);
+    if (hand.score > bestScore) { bestScore=hand.score; winner=pid; }
+  });
+
+  // 무승부 처리 (동점자 중 선순위)
+  const updates = { phase:'result', winner };
+  if (winner) {
+    const pot = room.pot;
+    updates[`players/${winner}/chips`] = (room.players[winner].chips||0) + pot;
+    updates.pot = 0;
+    await addLog(`🏆 ${room.players[winner].name} 승리! +${fmt(pot)}`, 'win');
   }
 
-  // ── 다음 판 (호스트만) ──────────────────────────────
-  window.nextRound = async function() {
-    if (myId !== 'host') return;
-    const room = localState;
-    if (room.host.chips <= 0 || room.guest.chips <= 0) return;
-    $('result-overlay').classList.add('hidden');
-    $('game-log').innerHTML = '';
-    await dealRound();
-  };
-
-  // ── 버튼 핸들러 ────────────────────────────────────
-  window.doCheck  = () => applyAction('check');
-  window.doCall   = () => applyAction('call');
-  window.doFold   = () => applyAction('fold');
-  window.doAllin  = () => applyAction('allin');
-
-  window.showRaise = () => {
-    $('raise-row').classList.toggle('hidden');
-    const room = localState;
-    const me = room[myId];
-    const opp = room[myId === 'host' ? 'guest' : 'host'];
-    $('inp-raise').value = Math.max(200, (opp.bet||0) - (me.bet||0) + 200);
-    $('inp-raise').focus();
-  };
-
-  window.doRaise = () => {
-    const amt = parseInt($('inp-raise').value);
-    if (!amt || amt < 100) { alert('최소 100 이상'); return; }
-    $('raise-row').classList.add('hidden');
-    applyAction('raise', amt);
-  };
-
-  // ── 로그 ─────────────────────────────────────────
-  async function pushLog(msg, cls) {
-    const logRef = ref(db, `rooms/${roomCode}/log`);
-    await push(logRef, { msg, cls, t: Date.now() });
-  }
-
-  // ── 나가기 ────────────────────────────────────────
-  window.backToLobby = async function() {
-    if (unsubRoom) { off(ref(db, `rooms/${roomCode}`)); unsubRoom = null; }
-    if (myId === 'host' && roomCode) {
-      await remove(ref(db, `rooms/${roomCode}`));
+  // 탈락 체크 (칩 0인 사람)
+  Object.entries(room.players).forEach(([pid,p]) => {
+    const newChips = pid===winner ? (p.chips||0)+(room.pot||0) : (p.chips||0);
+    if (newChips <= 0 && !p.eliminated) {
+      updates[`players/${pid}/eliminated`] = true;
+      addLog(`💀 ${p.name} 탈락!`, 'elim');
     }
-    roomCode = null;
-    myId = null;
-    localState = {};
-    $('result-overlay').classList.add('hidden');
-    $('game-log').innerHTML = '';
-    showScreen('lobby');
-  };
+  });
+
+  await update(ref(db, `rooms/${roomCode}`), updates);
+
+  // 게임오버 체크
+  const finalSnap = await get(ref(db, `rooms/${roomCode}`));
+  const finalRoom = finalSnap.val();
+  const alive = Object.values(finalRoom.players||{}).filter(p=>!p.eliminated);
+  if (alive.length <= 1) {
+    await update(ref(db, `rooms/${roomCode}`), { phase:'gameover' });
+  }
+}
+
+// ═══════════════════════════════════════
+//  다음 판
+// ═══════════════════════════════════════
+window.nextRound = async () => {
+  if (snap.hostPid !== myPid) return;
+  const s = await get(ref(db, `rooms/${roomCode}`));
+  const room = s.val();
+  const alive = Object.values(room.players||{}).filter(p=>!p.eliminated);
+  if (alive.length < 2) return;
+
+  // 딜러 인덱스 다음으로
+  const aliveArr = Object.entries(room.players)
+    .filter(([,p])=>!p.eliminated).sort((a,b)=>a[1].seat-b[1].seat);
+  const nextDealer = ((room.dealerIdx||0)+1) % aliveArr.length;
+  await update(ref(db,`rooms/${roomCode}`), { dealerIdx: nextDealer, phase:'dealing' });
+  await dealNewRound({...room, dealerIdx: nextDealer});
+};
+
+// ═══════════════════════════════════════
+//  로그
+// ═══════════════════════════════════════
+async function addLog(msg, cls) {
+  await push(ref(db, `rooms/${roomCode}/log`), { msg, cls, t: Date.now() });
+}
+
+// ═══════════════════════════════════════
+//  나가기
+// ═══════════════════════════════════════
+window.goLobby = async () => {
+  if (unsubRoom) { off(ref(db,`rooms/${roomCode}`)); unsubRoom=null; }
+  if (snap.hostPid===myPid && roomCode) {
+    await remove(ref(db,`rooms/${roomCode}`));
+  } else if (myPid && roomCode) {
+    await remove(ref(db,`rooms/${roomCode}/players/${myPid}`));
+  }
+  roomCode=null; myPid=null; snap={};
+  $('result-overlay').classList.add('hidden');
+  showScreen('lobby');
+};
 </script>
 
 <style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --felt:#162e1e;--felt2:#1c3a26;
+  --gold:#c9a227;--gold2:#f0c940;
+  --red:#cc2222;--card-w:48px;--card-h:72px;
+}
+html{min-height:100vh;background:var(--felt)}
+body{
+  font-family:'Noto Sans KR',sans-serif;color:#f0e0c0;
+  background:radial-gradient(ellipse 80% 50% at 50% 0%,#1f4030,transparent 70%),
+    radial-gradient(ellipse 60% 40% at 80% 100%,#0e2018,transparent 60%),#162e1e;
+  min-height:100vh;
+}
+.hidden{display:none!important}
 
-:root {
-  --felt: #162e1e;
-  --felt2: #1c3a26;
-  --gold: #c9a227;
-  --gold2: #f0c940;
-  --red: #cc2222;
-  --card-w: 56px;
-  --card-h: 84px;
-  --host-color: #f0c940;
-  --guest-color: #ff8888;
+/* ── 로비 ── */
+#scr-lobby{max-width:460px;margin:0 auto;padding:30px 16px}
+.title-wrap{text-align:center;padding:20px 0 32px}
+.gtitle{
+  font-family:'Noto Serif KR',serif;
+  font-size:clamp(52px,14vw,80px);font-weight:900;
+  color:var(--gold);letter-spacing:14px;
+  text-shadow:0 0 60px rgba(201,162,39,.4),0 4px 8px rgba(0,0,0,.8);
+}
+.gsub{font-size:12px;color:#806040;letter-spacing:4px;margin-top:6px}
+.card-box{
+  background:rgba(0,0,0,.35);border:1px solid rgba(201,162,39,.2);
+  border-radius:16px;padding:26px 22px;margin-bottom:14px;
+}
+.card-box h3{font-size:12px;color:var(--gold);letter-spacing:3px;text-align:center;margin-bottom:18px;font-weight:500}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.field label{font-size:12px;color:#806040}
+input[type=text],input[type=number]{
+  background:rgba(0,0,0,.4);border:1px solid rgba(201,162,39,.25);
+  border-radius:8px;color:#f0e0c0;font-size:15px;padding:10px 14px;
+  width:100%;outline:none;font-family:'Noto Sans KR',sans-serif;transition:border-color .2s;
+}
+input:focus{border-color:var(--gold)}
+.divider{display:flex;align-items:center;gap:10px;color:#604030;font-size:12px;margin:14px 0}
+.divider::before,.divider::after{content:'';flex:1;height:1px;background:rgba(201,162,39,.15)}
+.join-row{display:flex;gap:8px}
+.join-row input{flex:1;letter-spacing:4px;text-transform:uppercase;font-size:18px;text-align:center}
+
+/* ── 버튼 ── */
+.btn{
+  border:none;border-radius:10px;font-size:14px;font-weight:700;
+  cursor:pointer;padding:12px 18px;width:100%;
+  font-family:'Noto Sans KR',sans-serif;transition:filter .15s,transform .1s;letter-spacing:1px;
+}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.4;cursor:default;transform:none}
+.btn-gold{background:linear-gradient(135deg,#c9a227,#f0c940);color:#1a0800}
+.btn-gold:hover:not(:disabled){filter:brightness(1.1)}
+.btn-outline{background:transparent;border:1px solid rgba(201,162,39,.4);color:var(--gold)}
+.btn-outline:hover:not(:disabled){background:rgba(201,162,39,.08)}
+.btn-sm{padding:8px 14px;font-size:13px;width:auto;border-radius:8px}
+.btn-check{background:linear-gradient(135deg,#1a4477,#2266bb);color:#fff}
+.btn-call {background:linear-gradient(135deg,#115511,#229922);color:#fff}
+.btn-raise{background:linear-gradient(135deg,#774411,#bb7722);color:#fff}
+.btn-fold {background:linear-gradient(135deg,#661111,#aa2222);color:#fff}
+.btn-allin{background:linear-gradient(135deg,#551166,#991199);color:#fff}
+
+/* ── 대기실 ── */
+#scr-waiting{max-width:460px;margin:0 auto;padding:24px 16px}
+.w-header{text-align:center;margin-bottom:24px}
+.w-code{font-family:'Noto Serif KR',serif;font-size:52px;font-weight:700;color:var(--gold);letter-spacing:10px}
+.w-hint{font-size:12px;color:#806040;margin-top:4px}
+.w-count{font-size:13px;color:var(--gold);margin-top:8px}
+.w-players{
+  background:rgba(0,0,0,.3);border:1px solid rgba(201,162,39,.15);
+  border-radius:12px;padding:14px;margin-bottom:16px;
+  max-height:320px;overflow-y:auto;
+}
+.wait-player-row{
+  display:flex;align-items:center;gap:12px;padding:10px 8px;
+  border-radius:8px;margin-bottom:6px;
+}
+.wait-player-row:last-child{margin-bottom:0}
+.wait-player-row.me{background:rgba(201,162,39,.1);border:1px solid rgba(201,162,39,.25)}
+.wait-avatar{
+  width:36px;height:36px;border-radius:50%;background:rgba(201,162,39,.3);
+  display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;
+}
+.wait-pname{flex:1;font-size:14px;font-weight:500}
+.wait-chips{font-size:13px;color:var(--gold)}
+.w-notice{
+  background:rgba(0,0,0,.2);border:1px solid rgba(201,162,39,.1);
+  border-radius:8px;padding:10px 14px;font-size:12px;color:#806040;
+  text-align:center;line-height:1.7;margin-bottom:14px;
 }
 
-html, body {
-  min-height: 100vh;
-  background: var(--felt);
-  font-family: 'Noto Sans KR', sans-serif;
-  color: #f0e0c0;
+/* ── 게임 화면 ── */
+#scr-game{padding:10px;max-width:600px;margin:0 auto}
+.g-header{
+  display:flex;justify-content:space-between;align-items:center;
+  background:rgba(0,0,0,.3);border:1px solid rgba(201,162,39,.15);
+  border-radius:10px;padding:8px 14px;margin-bottom:8px;
 }
+.g-pot-wrap{text-align:center}
+.g-pot-lbl{font-size:10px;color:#806040}
+.g-pot{font-family:'Noto Serif KR',serif;font-size:22px;font-weight:700;color:var(--gold)}
+.g-myinfo{display:flex;flex-direction:column;align-items:flex-end;gap:1px}
+.g-myname{font-size:12px;color:#a08060}
+.g-mychips{font-size:17px;font-weight:700}
+.g-mybet{font-size:11px;color:var(--gold)}
 
-body {
-  background:
-    radial-gradient(ellipse 80% 60% at 50% 0%, #1f4030 0%, transparent 70%),
-    radial-gradient(ellipse 60% 40% at 80% 100%, #0e2018 0%, transparent 60%),
-    #162e1e;
-  min-height: 100vh;
+/* 상대 그리드 */
+.opp-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));
+  gap:8px;margin-bottom:8px;
 }
-
-/* ── 스크린 ─────────────────────────────────────── */
-.screen { max-width: 520px; margin: 0 auto; padding: 24px 16px; }
-.hidden { display: none !important; }
-
-/* ── 로비 ─────────────────────────────────────── */
-.title-wrap { text-align: center; margin-bottom: 32px; padding-top: 20px; }
-.game-title {
-  font-family: 'Noto Serif KR', serif;
-  font-size: clamp(48px, 12vw, 72px);
-  font-weight: 900;
-  color: var(--gold);
-  text-shadow: 0 0 60px rgba(201,162,39,0.4), 0 4px 8px rgba(0,0,0,0.8);
-  letter-spacing: 12px;
-  line-height: 1;
+.opp-card{
+  background:rgba(0,0,0,.3);border:1px solid rgba(201,162,39,.12);
+  border-radius:10px;padding:10px;position:relative;transition:border-color .3s;
 }
-.game-sub {
-  font-size: 12px;
-  color: #806040;
-  letter-spacing: 4px;
-  margin-top: 6px;
+.opp-card.active-turn{border-color:var(--gold);box-shadow:0 0 12px rgba(201,162,39,.25)}
+.opp-card.elim{opacity:.4;filter:grayscale(1)}
+.opp-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.opp-avatar{
+  width:28px;height:28px;border-radius:50%;background:rgba(201,162,39,.25);
+  display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;
 }
-
-.card-box {
-  background: rgba(0,0,0,0.35);
-  border: 1px solid rgba(201,162,39,0.25);
-  border-radius: 16px;
-  padding: 28px 24px;
-  margin-bottom: 16px;
+.opp-avatar.elim-av{background:rgba(100,50,50,.4)}
+.opp-info{flex:1;min-width:0}
+.opp-name{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opp-chips{font-size:11px;color:#a08060}
+.turn-badge{
+  font-size:9px;background:var(--gold);color:#1a0800;
+  padding:2px 6px;border-radius:10px;font-weight:700;flex-shrink:0;
 }
-
-.card-box h3 {
-  font-size: 13px;
-  color: var(--gold);
-  letter-spacing: 3px;
-  text-align: center;
-  margin-bottom: 20px;
-  font-weight: 500;
+.opp-cards{display:flex;gap:4px;justify-content:center;min-height:50px;align-items:center}
+.opp-bet-chip{
+  text-align:center;font-size:10px;color:var(--gold);
+  background:rgba(201,162,39,.1);border-radius:10px;padding:2px 8px;margin-top:4px;
 }
-
-.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.field label { font-size: 12px; color: #806040; }
-
-input[type=text], input[type=number] {
-  background: rgba(0,0,0,0.4);
-  border: 1px solid rgba(201,162,39,0.25);
-  border-radius: 8px;
-  color: #f0e0c0;
-  font-size: 15px;
-  padding: 10px 14px;
-  width: 100%;
-  outline: none;
-  font-family: 'Noto Sans KR', sans-serif;
-  transition: border-color 0.2s;
+.opp-hand-name{
+  text-align:center;font-size:11px;font-weight:700;color:var(--gold);margin-top:4px;
 }
-input:focus { border-color: var(--gold); }
+.elim-text{font-size:11px;color:#664444;text-align:center;width:100%}
 
-.divider {
-  display: flex; align-items: center; gap: 12px;
-  color: #604030; font-size: 12px; margin: 16px 0;
+/* 내 패 영역 */
+.my-area{
+  background:rgba(0,0,0,.25);border:1px solid rgba(201,162,39,.15);
+  border-radius:12px;padding:12px;margin-bottom:8px;
+  display:flex;gap:16px;align-items:center;
 }
-.divider::before, .divider::after {
-  content: ''; flex: 1; height: 1px; background: rgba(201,162,39,0.15);
+.my-cards-wrap{display:flex;gap:6px}
+.my-hand-name{
+  font-size:15px;font-weight:700;color:var(--gold);
+  background:rgba(0,0,0,.4);padding:3px 14px;border-radius:20px;
+  border:1px solid rgba(201,162,39,.35);
 }
+.my-hand-label{font-size:11px;color:#a08060;margin-bottom:4px}
 
-.join-row { display: flex; gap: 8px; }
-.join-row input { flex: 1; letter-spacing: 4px; text-transform: uppercase; font-size: 18px; text-align: center; }
-
-/* ── 버튼 ─────────────────────────────────────── */
-.btn {
-  border: none; border-radius: 10px;
-  font-size: 14px; font-weight: 700;
-  cursor: pointer; padding: 13px 20px; width: 100%;
-  font-family: 'Noto Sans KR', sans-serif;
-  transition: filter 0.15s, transform 0.1s;
-  letter-spacing: 1px;
+/* 화투 카드 */
+.hwatu{
+  width:var(--card-w);height:var(--card-h);border-radius:6px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  box-shadow:0 4px 12px rgba(0,0,0,.6);position:relative;overflow:hidden;user-select:none;
 }
-.btn:active { transform: scale(0.97); }
-.btn:disabled { opacity: 0.4; cursor: default; transform: none; }
-
-.btn-gold { background: linear-gradient(135deg, #c9a227, #f0c940); color: #1a0800; }
-.btn-gold:hover:not(:disabled) { filter: brightness(1.1); }
-.btn-outline { background: transparent; border: 1px solid rgba(201,162,39,0.4); color: var(--gold); }
-.btn-outline:hover:not(:disabled) { background: rgba(201,162,39,0.08); }
-
-.btn-sm { padding: 9px 16px; font-size: 13px; width: auto; border-radius: 8px; }
-.btn-check  { background: linear-gradient(135deg, #1a4477,#2266bb); color:#fff; }
-.btn-call   { background: linear-gradient(135deg, #115511,#229922); color:#fff; }
-.btn-raise  { background: linear-gradient(135deg, #774411,#bb7722); color:#fff; }
-.btn-fold   { background: linear-gradient(135deg, #661111,#aa2222); color:#fff; }
-.btn-allin  { background: linear-gradient(135deg, #551166,#991199); color:#fff; }
-
-/* ── 대기실 ─────────────────────────────────────── */
-.room-header { text-align: center; margin-bottom: 24px; }
-.room-code-big {
-  font-family: 'Noto Serif KR', serif;
-  font-size: 48px; font-weight: 700;
-  color: var(--gold); letter-spacing: 10px;
-  text-shadow: 0 0 30px rgba(201,162,39,0.3);
+.hwatu.face-up{background:#f8f0e0;border:2px solid rgba(255,255,255,.3)}
+.hwatu.face-down{
+  background:linear-gradient(145deg,#200808,#3a0e0e,#200808);
+  border:2px solid rgba(160,50,30,.5);
 }
-.room-hint { font-size: 12px; color: #806040; margin-top: 4px; }
+.hwatu.face-down::after{content:'花';font-size:22px;color:rgba(180,60,30,.35)}
+.c-month{font-size:8px;color:#806040;position:absolute;top:2px;left:4px}
+.c-sym{font-size:26px;line-height:1}
+.folded-label{font-size:11px;color:#664444;text-align:center}
 
-.players-list { margin-bottom: 20px; display: flex; flex-direction: column; gap: 10px; }
-
-.player-slot {
-  display: flex; align-items: center; gap: 14px;
-  padding: 14px 16px; border-radius: 12px;
+/* 베팅 영역 */
+.bet-wrap{
+  background:rgba(0,0,0,.25);border:1px solid rgba(201,162,39,.15);
+  border-radius:12px;padding:12px;margin-bottom:8px;
 }
-.player-slot.filled {
-  background: rgba(201,162,39,0.08);
-  border: 1px solid rgba(201,162,39,0.25);
+#g-status{font-size:13px;color:#a08060;text-align:center;margin-bottom:10px}
+.turn-dot{
+  display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:var(--gold);margin-right:6px;
+  animation:pulse 1s ease-in-out infinite;
 }
-.player-slot.empty {
-  background: rgba(0,0,0,0.2);
-  border: 1px dashed rgba(201,162,39,0.15);
+.opp-turn{color:#ff9966}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+#g-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.raise-row{display:flex;gap:6px;justify-content:center;align-items:center;margin-top:8px}
+.raise-row input{width:110px;text-align:center}
+
+/* 로그 */
+.g-log{
+  background:rgba(0,0,0,.2);border:1px solid rgba(201,162,39,.1);
+  border-radius:8px;padding:8px 12px;max-height:80px;overflow-y:auto;
+  font-size:12px;color:#907060;line-height:1.9;
 }
+.g-log::-webkit-scrollbar{width:3px}
+.g-log::-webkit-scrollbar-thumb{background:rgba(201,162,39,.2);border-radius:2px}
+.log-sys{color:#60a070}.log-act{color:#c0a060}.log-fold{color:#aa4444}
+.log-call{color:#66aa66}.log-raise{color:#cc8822}.log-allin{color:#bb44bb}
+.log-win{color:var(--gold);font-weight:700}.log-elim{color:#884444}
+.log-reveal{color:#c0c0ff}.ln-me{color:var(--gold2)}
 
-.player-avatar {
-  width: 40px; height: 40px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 16px; font-weight: 700; flex-shrink: 0;
+/* 결과 오버레이 */
+.result-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.88);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  z-index:999;gap:14px;padding:20px;overflow-y:auto;
 }
-.avatar-host { background: var(--gold); color: #1a0800; }
-.avatar-guest { background: #cc2222; color: #fff; }
-.avatar-empty { background: rgba(255,255,255,0.05); color: #604030; font-size: 20px; }
-
-.player-name { font-size: 15px; font-weight: 500; }
-.player-status { font-size: 12px; color: #806040; margin-top: 2px; }
-
-.copy-hint {
-  background: rgba(0,0,0,0.25); border: 1px solid rgba(201,162,39,0.1);
-  border-radius: 8px; padding: 10px 14px;
-  font-size: 12px; color: #806040; text-align: center;
-  line-height: 1.6; margin-bottom: 16px;
+.res-title{
+  font-family:'Noto Serif KR',serif;
+  font-size:clamp(38px,10vw,56px);font-weight:900;
 }
-
-/* ── 게임 테이블 ──────────────────────────────── */
-#screen-game { padding: 12px; }
-
-.game-header {
-  display: flex; justify-content: space-between; align-items: center;
-  background: rgba(0,0,0,0.3); border: 1px solid rgba(201,162,39,0.15);
-  border-radius: 10px; padding: 10px 14px; margin-bottom: 10px;
+.res-title.win {color:var(--gold);text-shadow:0 0 60px rgba(201,162,39,.6)}
+.res-title.lose{color:#cc3333;text-shadow:0 0 60px rgba(160,30,30,.6)}
+.res-pot{font-size:15px;color:#c0a060}
+.res-hands{
+  display:flex;flex-wrap:wrap;gap:12px;justify-content:center;
+  max-width:560px;
 }
-.info-bar { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.info-bar .name { font-size: 12px; color: #a08060; }
-.info-bar .chips { font-size: 18px; font-weight: 700; }
-
-.pot-center { text-align: center; }
-.pot-label-s { font-size: 11px; color: #806040; }
-.pot-amount { font-size: 24px; font-weight: 700; color: var(--gold); font-family: 'Noto Serif KR', serif; }
-
-.cards-table {
-  display: flex; justify-content: space-around; align-items: center;
-  background: rgba(0,0,0,0.2); border: 1px solid rgba(201,162,39,0.12);
-  border-radius: 14px; padding: 14px 10px; margin-bottom: 10px; min-height: 130px;
+.res-player{
+  background:rgba(0,0,0,.4);border:1px solid rgba(201,162,39,.2);
+  border-radius:12px;padding:12px;text-align:center;min-width:110px;
 }
-.player-cards-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.cards-row { display: flex; gap: 8px; }
-.vs { font-size: 16px; color: rgba(201,162,39,0.3); font-family: 'Noto Serif KR', serif; font-weight: 700; }
+.res-player.res-winner{border-color:var(--gold);background:rgba(201,162,39,.1)}
+.res-pname{font-size:13px;font-weight:500;margin-bottom:8px}
+.res-cards{display:flex;gap:5px;justify-content:center;margin-bottom:6px}
+.res-hand{font-size:13px;font-weight:700;color:var(--gold)}
+.res-btns{display:flex;gap:10px}
+.res-btns .btn{width:130px}
 
-.hwatu-card {
-  width: var(--card-w); height: var(--card-h);
-  border-radius: 8px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  box-shadow: 0 6px 16px rgba(0,0,0,0.6);
-  position: relative; overflow: hidden; user-select: none;
-}
-.hwatu-card.face-up { background: #f8f0e0; border: 2px solid rgba(255,255,255,0.3); }
-.hwatu-card.face-down {
-  background: linear-gradient(145deg, #200808, #3a0e0e, #200808);
-  border: 2px solid rgba(160,50,30,0.5);
-}
-.hwatu-card.face-down::after { content: '花'; font-size: 28px; color: rgba(180,60,30,0.35); }
-
-.card-month { font-size: 9px; color: #806040; position: absolute; top: 3px; left: 5px; }
-.card-symbol { font-size: 30px; line-height: 1; }
-
-.hand-lbl { font-size: 12px; color: #a08060; }
-.hand-rank {
-  font-size: 13px; font-weight: 700; color: var(--gold);
-  background: rgba(0,0,0,0.4); padding: 2px 12px;
-  border-radius: 20px; border: 1px solid rgba(201,162,39,0.35);
-}
-
-/* ── 베팅 영역 ──────────────────────────────── */
-.betting-wrap {
-  background: rgba(0,0,0,0.25); border: 1px solid rgba(201,162,39,0.15);
-  border-radius: 12px; padding: 14px; margin-bottom: 10px;
-}
-#bet-status { font-size: 13px; color: #a08060; text-align: center; margin-bottom: 10px; }
-
-.turn-dot {
-  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--gold); margin-right: 6px;
-  animation: pulse 1s ease-in-out infinite;
-}
-@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.7)} }
-
-#actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-
-.raise-row { display: flex; gap: 6px; justify-content: center; align-items: center; margin-top: 8px; }
-.raise-row input { width: 110px; text-align: center; }
-
-/* ── 로그 ──────────────────────────────────── */
-.game-log {
-  background: rgba(0,0,0,0.2); border: 1px solid rgba(201,162,39,0.1);
-  border-radius: 8px; padding: 10px 14px;
-  max-height: 90px; overflow-y: auto;
-  font-size: 12px; color: #907060; line-height: 1.9;
-}
-.game-log::-webkit-scrollbar { width: 3px; }
-.game-log::-webkit-scrollbar-thumb { background: rgba(201,162,39,0.25); border-radius: 2px; }
-
-.log-system { color: #60a070; }
-.log-host { color: var(--host-color); }
-.log-guest { color: var(--guest-color); }
-.log-win { color: var(--gold); font-weight: 700; }
-.log-lose { color: #cc4444; }
-.opp-color { color: var(--guest-color); }
-
-/* ── 결과 오버레이 ────────────────────────── */
-.result-overlay {
-  position: fixed; inset: 0;
-  background: rgba(0,0,0,0.82);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  z-index: 999; gap: 16px;
-}
-.result-title {
-  font-family: 'Noto Serif KR', serif;
-  font-size: clamp(42px, 12vw, 60px);
-  font-weight: 900;
-}
-.result-win  { color: var(--gold);  text-shadow: 0 0 60px rgba(201,162,39,0.6); }
-.result-lose { color: #cc3333; text-shadow: 0 0 60px rgba(160,30,30,0.6); }
-.result-draw { color: #88aaff; }
-.result-detail { font-size: 15px; color: #c0a060; }
-.result-btns { display: flex; gap: 10px; }
-.result-btns .btn { width: 130px; }
-
-/* ── 반응형 ──────────────────────────────── */
-@media (max-width: 360px) {
-  :root { --card-w: 46px; --card-h: 70px; }
-  .card-symbol { font-size: 24px; }
-  .pot-amount { font-size: 20px; }
+@media(max-width:380px){
+  :root{--card-w:40px;--card-h:60px}
+  .c-sym{font-size:20px}.opp-grid{grid-template-columns:repeat(2,1fr)}
 }
 </style>
 </head>
 <body>
 
-<!-- ════════ 로비 ════════ -->
-<div id="screen-lobby" class="screen">
+<!-- ══ 로비 ══ -->
+<div id="scr-lobby">
   <div class="title-wrap">
-    <div class="game-title">섯다</div>
-    <div class="game-sub">온라인 멀티플레이</div>
+    <div class="gtitle">섯다</div>
+    <div class="gsub">배틀로얄 · 최대 10인</div>
   </div>
 
   <div class="card-box">
     <h3>플레이어 설정</h3>
-    <div class="field">
-      <label>내 닉네임</label>
-      <input type="text" id="inp-name" placeholder="닉네임 입력" maxlength="10" value="플레이어" />
+    <div class="field"><label>닉네임</label>
+      <input type="text" id="inp-name" placeholder="닉네임 입력" maxlength="8" value="플레이어">
     </div>
-    <div class="field">
-      <label>시작 칩</label>
-      <input type="number" id="inp-chips" value="10000" min="1000" step="1000" />
+    <div class="field"><label>시작 칩 (방장만 설정)</label>
+      <input type="number" id="inp-chips" value="10000" min="1000" step="1000">
     </div>
   </div>
 
   <div class="card-box">
     <h3>방 만들기</h3>
     <button class="btn btn-gold" onclick="createRoom()">방 만들기</button>
-
     <div class="divider">또는</div>
-
     <h3 style="margin-bottom:14px">방 참가</h3>
     <div class="join-row">
-      <input type="text" id="inp-join-code" placeholder="ABCD" maxlength="4" />
+      <input type="text" id="inp-join" placeholder="ABCD" maxlength="4">
       <button class="btn btn-outline" style="width:auto;padding:10px 20px" onclick="joinRoom()">참가</button>
     </div>
   </div>
 </div>
 
-<!-- ════════ 대기실 ════════ -->
-<div id="screen-waiting" class="screen hidden">
-  <div class="room-header">
-    <div style="font-size:12px;color:#806040;margin-bottom:4px">방 코드</div>
-    <div class="room-code-big" id="display-code">----</div>
-    <div class="room-hint">친구에게 이 코드를 알려주세요</div>
-  </div>
-
-  <div class="players-list">
-    <div class="player-slot filled" id="slot-host">
-      <div class="player-avatar avatar-host" id="avatar-host">나</div>
-      <div class="player-info">
-        <div class="player-name" id="slot-host-name">-</div>
-        <div class="player-status">방장</div>
-      </div>
+<!-- ══ 대기실 ══ -->
+<div id="scr-waiting" class="hidden">
+  <div style="max-width:460px;margin:0 auto;padding:24px 16px">
+    <div class="w-header">
+      <div style="font-size:11px;color:#806040;margin-bottom:4px">방 코드</div>
+      <div class="w-code" id="disp-code">----</div>
+      <div class="w-hint">친구들에게 이 코드를 알려주세요</div>
+      <div class="w-count" id="wait-count">1 / 10명</div>
     </div>
-    <div class="player-slot empty" id="slot-guest">
-      <div class="player-avatar avatar-empty">?</div>
-      <div class="player-info">
-        <div class="player-name" style="color:#604030">상대방 대기중...</div>
-        <div class="player-status">참가를 기다리는 중</div>
-      </div>
+
+    <div class="w-players" id="wait-players"></div>
+
+    <div class="w-notice">
+      방 코드를 카카오톡으로 공유하세요<br>
+      친구가 코드 입력 → 입장 → 방장이 시작!
     </div>
-  </div>
 
-  <div class="copy-hint">
-    위 코드를 친구에게 카카오톡, 문자로 보내주세요<br>
-    친구가 접속해서 코드를 입력하면 게임이 시작됩니다
+    <button class="btn btn-gold" id="btn-start" onclick="startGame()" style="margin-bottom:10px;display:none">게임 시작</button>
+    <button class="btn btn-outline" onclick="goLobby()">나가기</button>
   </div>
-
-  <button class="btn btn-gold" id="btn-start" onclick="startGame()" disabled style="opacity:0.4;margin-bottom:10px">게임 시작</button>
-  <button class="btn btn-outline" onclick="backToLobby()">나가기</button>
 </div>
 
-<!-- ════════ 게임 ════════ -->
-<div id="screen-game" class="screen hidden">
-
+<!-- ══ 게임 ══ -->
+<div id="scr-game" class="hidden">
   <!-- 헤더 -->
-  <div class="game-header">
-    <div class="info-bar">
-      <div class="name" id="opp-name-h">상대방</div>
-      <div class="chips" id="opp-chips-h">₩10,000</div>
+  <div class="g-header">
+    <div>
+      <div class="g-myname" id="g-my-name">나</div>
+      <div class="g-mychips" id="g-my-chips">₩10,000</div>
+      <div class="g-mybet" id="g-my-bet"></div>
     </div>
-    <div class="pot-center">
-      <div class="pot-label-s">판돈</div>
-      <div class="pot-amount" id="pot-h">₩0</div>
+    <div class="g-pot-wrap">
+      <div class="g-pot-lbl">판돈</div>
+      <div class="g-pot" id="g-pot">₩0</div>
     </div>
-    <div class="info-bar">
-      <div class="name" id="my-name-h">나</div>
-      <div class="chips" id="my-chips-h">₩10,000</div>
-    </div>
+    <button class="btn btn-outline btn-sm" onclick="goLobby()" style="width:auto">나가기</button>
   </div>
 
-  <!-- 카드 -->
-  <div class="cards-table">
-    <div class="player-cards-wrap">
-      <div class="hand-lbl" id="opp-name-cards">상대방</div>
-      <div class="cards-row" id="opp-cards"></div>
-      <div class="hand-rank" id="opp-rank" style="visibility:hidden">-</div>
+  <!-- 상대 플레이어 -->
+  <div class="opp-grid" id="g-opponents"></div>
+
+  <!-- 내 패 -->
+  <div class="my-area">
+    <div>
+      <div class="my-hand-label">내 패</div>
+      <div class="my-cards-wrap" id="g-my-cards"></div>
     </div>
-    <div class="vs">VS</div>
-    <div class="player-cards-wrap">
-      <div class="hand-lbl">내 패</div>
-      <div class="cards-row" id="my-cards"></div>
-      <div class="hand-rank" id="my-rank" style="visibility:hidden">-</div>
+    <div>
+      <div class="my-hand-name" id="g-my-hand">-</div>
     </div>
   </div>
 
   <!-- 베팅 -->
-  <div class="betting-wrap">
-    <div id="bet-status">게임 준비중...</div>
-    <div id="actions">
-      <button class="btn btn-sm btn-check" id="btn-check" onclick="doCheck()" disabled>체크</button>
-      <button class="btn btn-sm btn-call"  id="btn-call"  onclick="doCall()"  disabled>콜</button>
-      <button class="btn btn-sm btn-raise" id="btn-raise-show" onclick="showRaise()" disabled>레이즈</button>
-      <button class="btn btn-sm btn-fold"  id="btn-fold"  onclick="doFold()"  disabled>다이</button>
-      <button class="btn btn-sm btn-allin" id="btn-allin" onclick="doAllin()" disabled>올인</button>
+  <div class="bet-wrap">
+    <div id="g-status">대기중...</div>
+    <div id="g-actions">
+      <button class="btn btn-sm btn-check" id="btn-g-check" onclick="doCheck()" disabled>체크</button>
+      <button class="btn btn-sm btn-call"  id="btn-g-call"  onclick="doCall()"  disabled>콜</button>
+      <button class="btn btn-sm btn-raise" onclick="showRaise()"                disabled>레이즈</button>
+      <button class="btn btn-sm btn-fold"  onclick="doFold()"                   disabled>다이</button>
+      <button class="btn btn-sm btn-allin" onclick="doAllin()"                  disabled>올인</button>
     </div>
     <div class="raise-row hidden" id="raise-row">
-      <input type="number" id="inp-raise" placeholder="금액" min="100" step="100" style="width:110px" />
+      <input type="number" id="inp-raise" placeholder="금액" min="100" step="100">
       <button class="btn btn-sm btn-raise" onclick="doRaise()">베팅</button>
       <button class="btn btn-sm btn-outline" onclick="document.getElementById('raise-row').classList.add('hidden')">취소</button>
     </div>
   </div>
 
   <!-- 로그 -->
-  <div class="game-log" id="game-log"></div>
+  <div class="g-log" id="g-log"></div>
 
   <!-- 결과 오버레이 -->
   <div class="result-overlay hidden" id="result-overlay">
-    <div class="result-title result-win" id="result-title">승리!</div>
-    <div class="result-detail" id="result-detail"></div>
-    <div class="result-btns">
-      <button class="btn btn-gold" id="btn-next-round" onclick="nextRound()">다음 판</button>
-      <button class="btn btn-outline" onclick="backToLobby()">나가기</button>
+    <div class="res-title win" id="res-title">승리!</div>
+    <div class="res-pot" id="res-pot"></div>
+    <div class="res-hands" id="res-hands"></div>
+    <div class="res-btns">
+      <button class="btn btn-gold" id="btn-next" onclick="nextRound()" style="display:none">다음 판</button>
+      <button class="btn btn-outline" onclick="goLobby()">나가기</button>
     </div>
   </div>
-
 </div>
 
 </body>
